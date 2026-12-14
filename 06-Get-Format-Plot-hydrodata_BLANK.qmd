@@ -42,8 +42,9 @@ Install the dataRetrieval package. Load it and the tidyverse.
 #install.packages("dataRetrieval")
 library(dataRetrieval)
 library(tidyverse)
-library(lubridate)
 ```
+
+dataRetrieval was recently reworked around the new USGS Water Data APIs. The new functions use snake_case names like read_waterdata_daily(), while the older camelCase functions like readNWISdv() and readWQPqw() connect to legacy services that are being retired. This chapter uses the new functions. The package documentation has a guide to them here: <https://doi-usgs.github.io/dataRetrieval/articles/read_waterdata_functions.html>
 
 ## Exploring what dataRetrieval can do.
 
@@ -157,6 +158,7 @@ Below we will look at two other ways to get sites: using a bounding box of a geo
 swva <- c(-81.36, 36.72, -80.27, 37.32)
 
 #get sites in this bounding box that have daily water temperature and discharge
+#remember that a site with both parameters will appear twice, so we need a unique list of site IDs for downloading data and joining site info
 
 
 #you can get all the sites in VA using read_waterdata_monitoring_location as follows
@@ -171,20 +173,22 @@ We are going to use read_waterdata_daily(), which downloads daily values.
 
 We will tell it which sites to download, which parameters to download, and then what time period to download.
 
-monitoring_location_id gets the sites we want to download, USGS site numbers, as a character. We will use the swva_sites data we generated (yep, you can download multiple sites at once!)
+monitoring_location_id gets the sites we want to download, USGS site numbers, as a character. We will use the unique site IDs we pulled out of swva_sites (yep, you can download multiple sites at once!)
 
 time gets the start and end dates, together like this: time = c(start, end). IMPORTANT: These must be in YYYY-MM-DD format, but you don't have to tell R they are dates before you give them to the function, it'll do that for you.
 
 parameter_code is the parameters you want to download. We want water discharge and water temperature, which are "00060" and "00010", respectively.
 
-Once the data are downloaded, the temperature and discharge data are stacked on top of each other in the same column (this is LONG data... see later in this chapter). There is a column that tells you what each number is measuring, but it just says the parameter code. To add human-readable information, we can join parameter information in from the parameterCdFile, an object that got added to your environment when you loaded the dataRetrieval package. In Rstudio, if you click the "GlobalEnvironment" dropdown in the "Environment" tab, and then choose dataRetrieval, you can see this object and a couple others. 
+statistic_id tells it which statistic to return. The new daily function can return more than one per day, so we ask for the daily mean with "00003", the same code we used with read_waterdata_ts_meta() above.
+
+Once the data are downloaded, the temperature and discharge data are stacked on top of each other in the same column (this is LONG data... see later in this chapter). There is a column that tells you what each number is measuring, but it just says the parameter code. To add human-readable information, we can look up the parameter names with read_waterdata_parameter_codes(). This is the modern replacement for the old readNWISpCode() function and the parameterCdFile object. It returns a small table with the name and description for each code, which we can join to our data.
 
 ```{r}
 
 
 ```
 
-Let's plot the water temperature data and discharge as lines and control the color of the lines with the different sites. Because the data is stacked together in one column, we can facet by the column that identifies the measurements (parameter_nm) to make a combined plot of the two.
+Let's plot the water temperature data and discharge as lines and control the color of the lines with the different sites. Because the data is stacked together in one column, we can facet by the column that identifies the measurements (parameter_name) to make a combined plot of the two.
 
 What could be better about this plot?
 
@@ -260,13 +264,15 @@ To further illustrate how to move between long and wide data and when to use the
 
 In the chunk below we will find sites from our SWVA bounding box that are on the New River and then download any data they have for chloride and specific conductance. 
 
-We will use readWQPqw() to read the chemistry data.
+We will use read_waterdata_samples() to read the chemistry data. This is the new USGS samples service, and it replaces readWQPqw() for USGS data. (readWQPqw() still works for the Water Quality Portal, which also includes samples from other agencies.) The dataProfile argument controls how many columns come back, and "narrow" gives us a smaller, easier-to-read table.
 
 ```{r}
 #site numbers for New River sites, find site with NEW RIVER in name
 
 #Chloride and specific conductance
 params <- c("00940", "00095")
+
+#download the chemistry data with read_waterdata_samples() and dataProfile = "narrow"
 
 
 ```
@@ -276,8 +282,7 @@ Now, let's clean things up a bit. Hang on tight, we are going to do a bunch of d
 This will allow us to plot Chloride vs. specific conductance
 
 The workflow is as follows:
-- Create a time column that combines the date and time columns in the downloaded data.
-- Select the columns we need to pivot the data wider
+- Select the date/time, site, characteristic, and result columns. The new function returns a ready-to-use datetime, so we don't have to combine the date and time ourselves.
 - Pivot wider
 - Rename the specific conductance column so it doesn't have a space in it
 - Join in the names of the locations
